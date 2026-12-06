@@ -169,24 +169,22 @@ def serve(port):
 
 def connect(port):
     path = sock_path(port)
-    for attempt in range(2):
+    spawned = False
+    end = time.time() + 8
+    while time.time() < end:
         try:
             c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             c.connect(path)
             return c
         except OSError:
-            if attempt:
-                raise SystemExit(f"clockctl: daemon not reachable at {path}")
-            with open(log_path(port), "ab") as log:
-                subprocess.Popen(
-                    [sys.executable, os.path.abspath(__file__), "serve", "--port", port],
-                    stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-            end = time.time() + 6
-            while time.time() < end:
-                if os.path.exists(path):
-                    break
-                time.sleep(0.2)
-    raise SystemExit("clockctl: daemon did not start")
+            if not spawned:
+                with open(log_path(port), "ab") as log:
+                    subprocess.Popen(
+                        [sys.executable, os.path.abspath(__file__), "serve", "--port", port],
+                        stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+                spawned = True
+            time.sleep(0.2)
+    raise SystemExit(f"clockctl: daemon not reachable at {path}")
 
 
 def request(c, f, cmd, timeout=6.0):
