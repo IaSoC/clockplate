@@ -3,6 +3,7 @@
 #include <esp_sntp.h>
 #include <time.h>
 #include <ArduinoJson.h>
+#include <Preferences.h>
 
 #include "secrets.h"
 
@@ -145,6 +146,86 @@ static uint32_t elapsedSecs(const Card& c) {
   return c.workSecs + (c.working ? (millis() - c.startMs) / 1000 : 0);
 }
 
+// ---- NVS persistence: the rack survives power-off handover ----
+static void saveRack() {
+  Preferences prefs;
+  prefs.begin("clockplate", false);
+  for (int i = 0; i < MAX_CARDS; ++i) {
+    char key[4];
+    snprintf(key, sizeof(key), "c%d", i);
+    if (!cards[i].used) {
+      prefs.remove(key);
+      continue;
+    }
+    const Card& c = cards[i];
+    JsonDocument doc;
+    doc["id"] = c.id;
+    doc["type"] = c.type;
+    doc["title"] = c.title;
+    doc["done"] = c.done;
+    doc["workSecs"] = c.workSecs;
+    doc["createdAt"] = (long long)c.createdAt;
+    doc["end"] = (long long)c.endAt;
+    doc["savedAt"] = (long long)time(nullptr);
+    JsonArray ss = doc["sessions"].to<JsonArray>();
+    for (int k = 0; k < c.nSessions; ++k) {
+      JsonObject s = ss.add<JsonObject>();
+      s["start"] = (long long)c.sessions[k].start;
+      s["end"] = (long long)c.sessions[k].end;
+    }
+    String out;
+    serializeJson(doc, out);
+    prefs.putString(key, out);
+  }
+  prefs.putInt("cur", current);
+  prefs.end();
+}
+
+static void loadRack() {
+  Preferences prefs;
+  prefs.begin("clockplate", true);
+  for (int i = 0; i < MAX_CARDS; ++i) {
+    char key[4];
+    snprintf(key, sizeof(key), "c%d", i);
+    String in = prefs.getString(key, "");
+    if (in.isEmpty()) continue;
+    JsonDocument doc;
+    if (deserializeJson(doc, in)) continue;
+    Card& c = cards[i];
+    c = Card();
+    c.used = true;
+    strncpy(c.id, doc["id"] | "", sizeof(c.id) - 1);
+    strncpy(c.type, doc["type"] | "punch", sizeof(c.type) - 1);
+    strncpy(c.title, doc["title"] | "(untitled)", sizeof(c.title) - 1);
+    c.done = doc["done"] | false;
+    c.workSecs = doc["workSecs"] | 0u;
+    c.createdAt = (time_t)(doc["createdAt"] | (long long)0);
+    c.endAt = (time_t)(doc["end"] | (long long)0);
+    time_t savedAt = (time_t)(doc["savedAt"] | (long long)0);
+    JsonArray ss = doc["sessions"];
+    for (JsonObject s : ss) {
+      if (c.nSessions == MAX_SESSIONS) break;
+      Session ses{(time_t)(s["start"] | (long long)0), (time_t)(s["end"] | (long long)0)};
+      if (ses.end == 0) {  // power lost mid-session: close at last checkpoint
+        if (savedAt >= TIME_VALID && savedAt >= ses.start) {
+          ses.end = savedAt;
+          c.workSecs += (uint32_t)(savedAt - ses.start);
+        } else if (ses.start >= TIME_VALID) {
+          ses.end = ses.start;
+        } else {
+          continue;
+        }
+      }
+      c.sessions[c.nSessions++] = ses;
+    }
+    Serial.printf("[nvs] load %s \"%s\"\n", c.id, c.title);
+  }
+  int cur = prefs.getInt("cur", -1);
+  current = (cur >= 0 && cur < MAX_CARDS && cards[cur].used) ? cur : nextUsed(-1);
+  prefs.end();
+  if (countCards()) listDirty = detailDirty = true;
+}
+
 static void insertCard(JsonObject obj) {
   const char* id = obj["id"];
   if (!id || !id[0]) {
@@ -177,6 +258,7 @@ static void insertCard(JsonObject obj) {
   listDirty = detailDirty = true;
   Serial.printf("[card] insert %s \"%s\"\n", c.id, c.title);
   sendAck(c.id);
+  saveRack();
 }
 
 static void removeCard(const char* id) {
@@ -190,6 +272,7 @@ static void removeCard(const char* id) {
   listDirty = detailDirty = true;
   Serial.printf("[card] remove %s\n", id);
   sendAck(id);
+  saveRack();
 }
 
 static void handleLine(const char* line) {
@@ -214,6 +297,7 @@ static void handleLine(const char* line) {
     current = -1;
     listDirty = detailDirty = true;
     sendAck(nullptr);
+    saveRack();
   } else if (strcmp(cmd, "ping") == 0) {
     JsonDocument r;
     r["ok"] = true;
@@ -300,6 +384,7 @@ static void punchCurrent() {
   ev["at"] = (long long)now;
   ev["workSecs"] = elapsedSecs(c);
   sendJson(ev);
+  saveRack();
 }
 
 static void switchPage(Page p) {
@@ -570,10 +655,12 @@ void setup() {
 
   Serial.begin(115200);
   Serial.println("\n[boot] HelloQoder clockplate starting");
+  loadRack();
   {
     JsonDocument hello;
     hello["event"] = "hello";
     hello["fw"] = "clockplate/0.2";
+    hello["cards"] = countCards();
     sendJson(hello);
   }
 
@@ -673,6 +760,17 @@ void loop() {
   if (ntpOk && millis() - lastRtcWrite > 3600000UL) {
     lastRtcWrite = millis();
     writeRtc();
+  }
+
+  static uint32_t lastSave = 0;
+  if (millis() - lastSave > 60000) {
+    bool anyWorking = false;
+    for (int i = 0; i < MAX_CARDS; ++i)
+      if (cards[i].used && cards[i].working) anyWorking = true;
+    if (anyWorking) {
+      lastSave = millis();
+      saveRack();  // checkpoint so a mid-session power loss closes near here
+    }
   }
 
   if (page == PAGE_MAIN) {

@@ -37,7 +37,9 @@ card 字段：
 - `createdAt` epoch 秒，默认设备当前时间
 - `end` epoch 秒，countdown 的目标时刻；0/缺省 = 未设置
 
-挂架容量 8 张；每卡工时明细保留最近 8 条 session（更早的挤出）。RAM 存储，断电清空。
+挂架容量 8 张；每卡工时明细保留最近 8 条 session（更早的挤出）。
+**NVS 持久化**：insert/remove/clear/punch 即存，开工中每 60s 存一次检查点；
+断电丢失的进行中 session 在下次启动时按最后 checkpoint 收尾（无有效 checkpoint 则记 0s）。
 
 示例：
 
