@@ -678,7 +678,7 @@ void loop() {
         drawUtf8("连不上的 WiFi，", &fonts::efontCN_14, TFT_LIGHTGREY, TFT_BLACK, middle_left, 8, 24, 152);
         drawUtf8("是我对上一所学校的记忆。", &fonts::efontCN_14, TFT_LIGHTGREY, TFT_BLACK, middle_left, 8, 42, 152);
         drawUtf8("请随意用你的固件覆盖我——", &fonts::efontCN_14, TFT_LIGHTGREY, TFT_BLACK, middle_left, 8, 60, 152);
-        drawUtf8("你的时钟，你的时间。", &fonts::efontCN_14, TFT_YELLOW, TFT_BLACK, middle_left, 8, 78, 152);
+        drawUtf8("你的 S3，你的创造。", &fonts::efontCN_14, TFT_YELLOW, TFT_BLACK, middle_left, 8, 78, 152);
         drawUtf8("github.com/IaSoC/clockplate", &fonts::efontCN_10, TFT_CYAN, TFT_BLACK, middle_left, 8, 112, 160);
         drawUtf8("USB 串口仍开放", &fonts::efontCN_10, TFT_DARKGREY, TFT_BLACK, middle_left, 8, 126, 160);
       }
