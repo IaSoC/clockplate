@@ -451,17 +451,17 @@ static void drawTicketDynamic(const Card& c) {
   int first = c.nSessions > 3 ? c.nSessions - 3 : 0;
   for (int i = first; i < c.nSessions; ++i) {
     const Session& s = c.sessions[i];
-    char a[16], b[8], row[48];
+    char a[16], b[8], secstr[12], row[48];
     fmtTime(a, sizeof(a), s.start, "%m-%d %H:%M");
-    uint32_t secs;
     if (s.end >= TIME_VALID) {
       fmtTime(b, sizeof(b), s.end, "%H:%M");
-      secs = (uint32_t)(s.end - s.start);
+      if (s.start >= TIME_VALID) snprintf(secstr, sizeof(secstr), "%us", (unsigned)(s.end - s.start));
+      else strcpy(secstr, "?");
     } else {
       strcpy(b, "--:--");
-      secs = (millis() - c.startMs) / 1000;
+      snprintf(secstr, sizeof(secstr), "%us", (unsigned)((millis() - c.startMs) / 1000));
     }
-    snprintf(row, sizeof(row), "%s-%s %4us", a, b, (unsigned)secs);
+    snprintf(row, sizeof(row), "%s-%s %4s", a, b, secstr);
     drawStringAt(row, 1.0f, TFT_BLACK, middle_left, 22, 96 + (i - first) * 10, PAPER);
   }
 }
@@ -483,9 +483,14 @@ static void drawCountdownStatic(const Card& c) {
 
 static void drawCountdownDynamic(const Card& c) {
   M5.Display.fillRect(0, 40, 240, 44, TFT_BLACK);
+  M5.Display.fillRect(0, 104, 240, 16, TFT_BLACK);
   char buf[16];
   uint16_t color = TFT_CYAN;
-  if (c.endAt >= TIME_VALID) {
+  if (time(nullptr) < TIME_VALID) {
+    strcpy(buf, "--:--:--");
+    color = TFT_DARKGREY;
+    drawUtf8("时间未同步", &fonts::efontCN_12, TFT_DARKGREY, TFT_BLACK, middle_center, 120, 110, 200);
+  } else if (c.endAt >= TIME_VALID) {
     long long rem = (long long)c.endAt - (long long)time(nullptr);
     if (rem <= 0) {
       rem = 0;
@@ -505,7 +510,7 @@ static void updateDetail() {
   }
   const Card& c = cards[current];
   bool isPunch = strcmp(c.type, "punch") == 0;
-  bool tick = isPunch ? c.working : (c.endAt >= TIME_VALID);
+  bool tick = !isPunch || c.working;
   static uint32_t lastTick = UINT32_MAX;
   uint32_t nowSec = millis() / 1000;
   if (!detailDirty && !(tick && nowSec != lastTick)) return;
